@@ -1,74 +1,90 @@
 import { useState, useMemo } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 import Header from "@/components/Header";
 import FilterBar from "@/components/FilterBar";
 import WishlistItemCard from "@/components/WishlistItemCard";
 import AddEditItemDialog from "@/components/AddEditItemDialog";
 import EmptyState from "@/components/EmptyState";
+import { useToast } from "@/hooks/use-toast";
 import type { WishlistItem, InsertWishlistItem } from "@shared/schema";
 
 export default function Home() {
-  const [items, setItems] = useState<WishlistItem[]>([
-    {
-      id: "1",
-      name: "Mechanical Keyboard",
-      description: "RGB backlit mechanical keyboard with cherry MX switches",
-      price: "149.99",
-      url: "https://example.com/keyboard",
-      category: "Electronics",
-      isPurchased: false,
-      isPriority: true,
-      imageUrl: null,
-    },
-    {
-      id: "2",
-      name: "The Design of Everyday Things",
-      description: "Classic book on design principles and user experience",
-      price: "24.99",
-      url: "https://example.com/book",
-      category: "Books",
-      isPurchased: true,
-      isPriority: false,
-      imageUrl: null,
-    },
-    {
-      id: "3",
-      name: "Running Shoes",
-      description: "Lightweight running shoes with excellent cushioning",
-      price: "120.00",
-      url: null,
-      category: "Clothing",
-      isPurchased: false,
-      isPriority: false,
-      imageUrl: null,
-    },
-    {
-      id: "4",
-      name: "Standing Desk",
-      description: "Electric height-adjustable standing desk",
-      price: "599.99",
-      url: "https://example.com/desk",
-      category: "Home",
-      isPurchased: false,
-      isPriority: true,
-      imageUrl: null,
-    },
-    {
-      id: "5",
-      name: "Wireless Mouse",
-      description: "Ergonomic wireless mouse with programmable buttons",
-      price: "79.99",
-      url: "https://example.com/mouse",
-      category: "Electronics",
-      isPurchased: false,
-      isPriority: false,
-      imageUrl: null,
-    },
-  ]);
-
+  const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<WishlistItem | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+
+  // Fetch all wishlist items
+  const { data: items = [], isLoading } = useQuery<WishlistItem[]>({
+    queryKey: ["/api/wishlist-items"],
+  });
+
+  // Create item mutation
+  const createMutation = useMutation({
+    mutationFn: async (item: InsertWishlistItem) => {
+      const res = await apiRequest("POST", "/api/wishlist-items", item);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/wishlist-items"] });
+      toast({
+        title: "Success",
+        description: "Item added to wishlist",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to add item",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Update item mutation
+  const updateMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: Partial<InsertWishlistItem> }) => {
+      const res = await apiRequest("PATCH", `/api/wishlist-items/${id}`, data);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/wishlist-items"] });
+      toast({
+        title: "Success",
+        description: "Item updated",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to update item",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Delete item mutation
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/wishlist-items/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/wishlist-items"] });
+      toast({
+        title: "Success",
+        description: "Item deleted",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to delete item",
+        variant: "destructive",
+      });
+    },
+  });
 
   const categories = useMemo(() => {
     const uniqueCategories = new Set(
@@ -100,39 +116,42 @@ export default function Home() {
   };
 
   const handleDeleteItem = (id: string) => {
-    setItems(items.filter((item) => item.id !== id));
+    deleteMutation.mutate(id);
   };
 
   const handleTogglePurchased = (id: string) => {
-    setItems(
-      items.map((item) =>
-        item.id === id ? { ...item, isPurchased: !item.isPurchased } : item
-      )
-    );
+    const item = items.find((i) => i.id === id);
+    if (item) {
+      updateMutation.mutate({
+        id,
+        data: { isPurchased: !item.isPurchased },
+      });
+    }
   };
 
   const handleSaveItem = (itemData: InsertWishlistItem) => {
     if (editingItem) {
-      setItems(
-        items.map((item) =>
-          item.id === editingItem.id ? { ...item, ...itemData } : item
-        )
-      );
+      updateMutation.mutate({
+        id: editingItem.id,
+        data: itemData,
+      });
     } else {
-      const newItem: WishlistItem = {
-        id: String(Date.now()),
-        name: itemData.name,
-        description: itemData.description ?? null,
-        price: itemData.price ?? null,
-        url: itemData.url ?? null,
-        category: itemData.category ?? null,
-        isPurchased: itemData.isPurchased ?? false,
-        isPriority: itemData.isPriority ?? false,
-        imageUrl: itemData.imageUrl ?? null,
-      };
-      setItems([...items, newItem]);
+      createMutation.mutate(itemData);
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Header onAddItem={handleAddItem} />
+        <main className="max-w-7xl mx-auto px-6 py-8">
+          <div className="text-center py-24">
+            <p className="text-muted-foreground">Loading...</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
