@@ -11,7 +11,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const items = await storage.getAllWishlistItems();
       res.json(items);
     } catch (error) {
-      res.status(500).json({ error: "Failed to fetch wishlist items" });
+      console.error(error);
+      res.status(500).json({ Error: "Failed to fetch wishlist items" });
     }
   });
 
@@ -20,7 +21,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const item = await storage.getWishlistItem(req.params.id);
       if (!item) {
-        return res.status(404).json({ error: "Item not found" });
+        return res.status(404).json({ Error: "Item not found" });
       }
       res.json(item);
     } catch (error) {

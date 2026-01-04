@@ -19,6 +19,8 @@ export async function apiRequest(
     credentials: "include",
   });
 
+  console.log(url);
+
   await throwIfResNotOk(res);
   return res;
 }
